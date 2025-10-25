@@ -2,6 +2,13 @@
 -- Locals
 ----------
 
+if not LockSmithScanTooltip then
+	LockSmithScanTooltip = CreateFrame("GameTooltip", "LockSmithScanTooltip", UIParent, "GameTooltipTemplate")
+	LockSmithScanTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+end
+local scanTooltip = LockSmithScanTooltip
+
+
 -- Itemid => skilllevel required
 -- Item levels and IDs from wowhead
 local lockboxes = {
@@ -93,42 +100,128 @@ end
 -- The gory innards
 ------------
 
-local function FindLocked()
-	for i=1,tooltip:NumLines() do
-		if tooltip.L[i] == LOCKED then
-			return true
+-- local function FindLocked()
+-- 	for i=1,tooltip:NumLines() do
+-- 		if tooltip.L[i] == LOCKED then
+-- 			return true
+-- 		end
+-- 	end
+-- 	return false
+-- end
+
+-- local function FindUnlocked()
+-- 	for i=1,tooltip:NumLines() do
+-- 		local left = _G[tooltip:GetName().."TextLeft"..i]:GetText()
+-- 		if left and (left == ITEM_OPENABLE or left:find(ITEM_OPENABLE)) then
+-- 			return true
+-- 		end
+-- 	end
+-- 	return false
+-- end
+
+local function IsBoxLocked(bag, slot, itemid)
+	scanTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+	scanTooltip:SetBagItem(bag, slot)
+
+	local locked = false
+	for i = 1, scanTooltip:NumLines() do
+		local left = _G[scanTooltip:GetName().."TextLeft"..i]
+		if left then
+			local text = left:GetText()
+			if text and (text == LOCKED or text:find(LOCKED) or text:lower():find("locked")) then
+				locked = true
+				break
+			end
 		end
 	end
-	return false
+
+	scanTooltip:Hide()
+
+	-- Fallback: skill check
+	if not locked and lockboxes[itemid] and lockpickskill and lockboxes[itemid] > lockpickskill then
+		locked = true
+	end
+
+	return locked
 end
+
+
+
+-- function addon:ScanBags()
+-- 	if InCombatLockdown() then return end
+-- 	local itemid
+-- 	local lockedbag, lockedslot = nil, nil
+-- 	local unlockedbag, unlockedslot = nil, nil
+
+-- 	for bag = 0, 4 do
+-- 		for slot = 1, GetContainerNumSlots(bag) do
+-- 			local link = GetContainerItemLink(bag, slot)
+-- 			if link then
+-- 				_, _, itemid = string.find(link, "item:(%d+):%d+:%d+:%d+")
+-- 				itemid = tonumber(itemid)
+-- 				if itemid and lockboxes[itemid] then
+-- 					tooltip:SetBagItem(bag, slot)
+
+-- 					if FindLocked() then
+-- 						lockedbag, lockedslot = bag, slot
+-- 					elseif FindUnlocked() then
+-- 						unlockedbag, unlockedslot = bag, slot
+-- 					end
+-- 				end
+-- 			end
+-- 		end
+-- 	end
+
+-- 	-- Always hide and reset first to ensure updates
+-- 	self:HideButton()
+
+-- 	-- Priority: show locked first if found, else unlocked
+-- 	if hasspell and lockedbag then
+-- 		self:SetButton(lockedbag, lockedslot, true)
+-- 	elseif unlockedbag then
+-- 		self:SetButton(unlockedbag, unlockedslot, false)
+-- 	else
+-- 		self:HideButton()
+-- 	end
+-- end
 
 function addon:ScanBags()
 	if InCombatLockdown() then return end
+
 	local itemid
+	local lockedbag, lockedslot = nil, nil
+	local unlockedbag, unlockedslot = nil, nil
 
-	local boxbag, boxslot = nil,nil
-
-	for bag = 0, 4, 1 do
-		for slot = 1, GetContainerNumSlots(bag), 1 do
-			_,_,itemid = string.find(GetContainerItemLink(bag,slot) or "", "item:(%d+):%d+:%d+:%d+")
-			itemid = tonumber(itemid)
-			if itemid then
-				if not boxbag and lockboxes[itemid] and lockboxes[itemid] <= lockpickskill then
-					tooltip:SetBagItem( bag, slot )
-					if FindLocked() then
-						boxbag = bag
-						boxslot = slot
+	for bag = 0, 4 do
+		for slot = 1, GetContainerNumSlots(bag) do
+			local link = GetContainerItemLink(bag, slot)
+			if link then
+				_, _, itemid = string.find(link, "item:(%d+):%d+:%d+:%d+")
+				itemid = tonumber(itemid)
+				if itemid and lockboxes[itemid] then
+					local locked = IsBoxLocked(bag, slot, itemid)
+					if locked then
+						lockedbag, lockedslot = bag, slot
+					else
+						unlockedbag, unlockedslot = bag, slot
 					end
 				end
 			end
 		end
 	end
-	if hasspell and boxbag then
-		self:SetButton(boxbag, boxslot)
+
+	self:HideButton()
+
+	if hasspell and lockedbag then
+		self:SetButton(lockedbag, lockedslot, true)
+	elseif unlockedbag then
+		self:SetButton(unlockedbag, unlockedslot, false)
 	else
 		self:HideButton()
 	end
 end
+
+
 
 function addon:GetLockPickSpell()
 	local i = 1
@@ -145,7 +238,6 @@ function addon:GetLockPickSpell()
 		end
 		i = i + 1
 	end
-
 end
 
 function addon:GetLockPickLevel()
@@ -174,21 +266,34 @@ end
 function addon:UnlockStop(event, unit)
 	if unit == "player" and busy then
 		busy = nil
-		self:ScheduleTimer(timedScan, 1)
+		-- Wait a bit longer to let the game update the bag state
+		self:ScheduleTimer(function()
+			addon:ScanBags()
+		end, 1.5)
 	end
 end
 
-function addon:SetButton(bag, slot)
+function addon:SetButton(bag, slot, isLocked)
 	if InCombatLockdown() then 
 		self:HideButton()
 		return
 	end
-	-- secure attributes!
+
 	local button = self.button
-	button:SetAttribute( "type1", "macro" )
-	button:SetAttribute( "macrotext1", "/cast "..pickspell.."\n/use "..bag.." "..slot)
+
+	if isLocked then
+		button:SetAttribute("type1", "macro")
+		button:SetAttribute("macrotext1", "/cast "..pickspell.."\n/use "..bag.." "..slot)
+		button.icon:SetTexture("Interface\\Icons\\Spell_Nature_MoonKey") -- lockpick icon
+	else
+		button:SetAttribute("type1", "macro")
+		button:SetAttribute("macrotext1", "/use "..bag.." "..slot)
+		button.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10_Black") -- open chest icon
+	end
+
 	button:Show()
 end
+
 
 function addon:HideButton()
 	if not self.button then return end
