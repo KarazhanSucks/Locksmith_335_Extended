@@ -1,0 +1,22 @@
+## Interface: 30300
+## Title: LockSmith
+## Notes: Open those pesky lockboxes
+## Version: 1.0.$LastChangedRevision: 60 $
+## Author: Ammo
+## X-Date: $Date: 2010-02-26 12:43:26 +0000 (Fri, 26 Feb 2010) $
+## X-Category: Rogue
+## X-eMail: wouter@muze.nl/
+## X-Website: http://www.wowace.com
+## SavedVariables: LockSmithDB
+## OptionalDeps: Ace3
+## X-Curse-Packaged-Version: r60-release
+## X-Curse-Project-Name: LockSmith
+## X-Curse-Project-ID: lock-smith
+## X-Curse-Repository-ID: wow/lock-smith/mainline
+
+#@no-lib-strip@
+libs.xml
+#@end-no-lib-strip@
+
+TinyGratuity.lua
+LockSmith.lua
